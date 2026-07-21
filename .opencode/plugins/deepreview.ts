@@ -1,8 +1,10 @@
 import { type Plugin, type PluginInput, tool } from "@opencode-ai/plugin";
 import { execSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { postReview } from "../../src/post-review.ts";
 import { buildPriorReview } from "../../src/build-prior-review.ts";
+import { routeDiff } from "../../src/route-diff.ts";
 import {
   type CalibrationEntry,
   type CalibrationSettings,
@@ -129,6 +131,23 @@ export const server: Plugin = async (_input: PluginInput) => {
           const settings: CalibrationSettings = { expiryDays: args.expiry_days ?? 30 };
           writeCalibration(repoRoot, { version: 1, settings, entries });
           return JSON.stringify({ written: `${repoRoot}/.ai/deepreview/calibration.yml` });
+        },
+      }),
+      "deepreview-route-diff": tool({
+        description:
+          "Route a diff to the abbreviated (quick) or full review pipeline based on " +
+          "effective logic size (raw lines discounted by generated/mechanical/data/test " +
+          "content) plus a high-stakes override. Reads the diff file and returns a JSON " +
+          "RouteResult with the decision, effective size, stakes hits, and a message.",
+        args: {
+          input_path: tool.schema
+            .string()
+            .describe("Relative path to the diff file (e.g. the session input.txt)"),
+        },
+        async execute(args, context) {
+          const path = resolve(context.directory, args.input_path);
+          const diffText = readFileSync(path, "utf-8");
+          return JSON.stringify(routeDiff(diffText));
         },
       }),
     },
