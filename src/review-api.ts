@@ -1,4 +1,5 @@
 import { graphql } from "./graphql.ts";
+import type { ActualPlacement } from "./thread-placement.ts";
 
 const MAX_PAGES = 50;
 
@@ -53,6 +54,17 @@ interface CreateReviewResponse {
   addPullRequestReview: {
     pullRequestReview: {
       id: string;
+    };
+  };
+}
+
+interface AddThreadResponse {
+  addPullRequestReviewThread: {
+    thread: {
+      subjectType: string;
+      comments: {
+        nodes: Array<{ line: number | null; startLine: number | null }>;
+      };
     };
   };
 }
@@ -197,7 +209,7 @@ export async function addLineThread(
   line: number,
   startLine: number | undefined,
   body: string,
-): Promise<void> {
+): Promise<ActualPlacement> {
   const input: Record<string, unknown> = {
     pullRequestReviewId: reviewId,
     path,
@@ -209,18 +221,33 @@ export async function addLineThread(
     input.startLine = startLine;
     input.startSide = "RIGHT";
   }
-  await graphql(
+  const data = await graphql<AddThreadResponse>(
     `
       mutation ($input: AddPullRequestReviewThreadInput!) {
         addPullRequestReviewThread(input: $input) {
           thread {
-            id
+            subjectType
+            comments(first: 1) {
+              nodes {
+                line
+                startLine
+              }
+            }
           }
         }
       }
     `,
     { input },
   );
+  const thread = data.addPullRequestReviewThread.thread;
+  const comment = thread.comments.nodes[0];
+  return {
+    subjectType: thread.subjectType,
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- Why: nodes may be empty at runtime; the array element type omits the undefined case
+    line: comment?.line ?? null,
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- Why: nodes may be empty at runtime; the array element type omits the undefined case
+    startLine: comment?.startLine ?? null,
+  };
 }
 
 export async function addFileThread(reviewId: string, path: string, body: string): Promise<void> {
