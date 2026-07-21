@@ -167,10 +167,11 @@ describe("detectStakes", () => {
     assert.equal(hits.length, 1);
     assert.ok(hits[0]!.reasons.includes("concurrency"));
   });
-  it("migration DDL signal on a removed line", () => {
-    const hits = detectStakes(
-      diffForRemoved("migrations/002_drop.sql", ["DROP TABLE legacy_users;"]),
-    );
+  it("migration DDL signal on a removed line (isolated from path signal)", () => {
+    // Neutral path (not under migrations/, not *.sql) so the hit can only come
+    // from the removed DDL line, not the path regex.
+    const hits = detectStakes(diffForRemoved("src/schema.ts", ["DROP TABLE legacy_users;"]));
+    assert.equal(hits.length, 1);
     assert.ok(hits[0]!.reasons.includes("migration"));
   });
   it("public-contract signal via .proto path", () => {
@@ -185,6 +186,9 @@ describe("detectStakes", () => {
   });
   it("ignores stakes signals inside test files", () => {
     assert.deepEqual(detectStakes(diffFor("src/auth.test.ts", ["const token = 'x';"])), []);
+  });
+  it("removed-line stakes signals do not widen eligibility to generated files", () => {
+    assert.deepEqual(detectStakes(diffForRemoved("api/user.pb.go", ["var mu sync.Mutex"])), []);
   });
 });
 
