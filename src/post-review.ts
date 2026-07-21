@@ -19,6 +19,7 @@ import {
 } from "./review-helpers.ts";
 import { mapBatch, withRateLimitRetry } from "./batch-retry.ts";
 import { loadAndValidatePr } from "./load-pr.ts";
+import { detectLinePromotion } from "./thread-placement.ts";
 
 export interface PostReviewOptions {
   threadsPath: string;
@@ -72,7 +73,22 @@ async function postThread(
   body: string,
 ): Promise<void> {
   if (finding.tier === 1) {
-    await addLineThread(reviewId, finding.path, finding.line, finding.startLine, body);
+    const placement = await addLineThread(
+      reviewId,
+      finding.path,
+      finding.line,
+      finding.startLine,
+      body,
+    );
+    const reason = detectLinePromotion(
+      { line: finding.line, startLine: finding.startLine },
+      placement,
+    );
+    if (reason !== null) {
+      // Throw so withRateLimitRetry records this finding as failed rather than
+      // silently reporting a line-level thread that GitHub did not honor.
+      throw new Error(`${finding.path}: ${reason}`);
+    }
   } else {
     await addFileThread(reviewId, finding.path, body);
   }
