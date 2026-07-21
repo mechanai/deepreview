@@ -139,3 +139,77 @@ export function detectStakes(diffText: string): StakesHit[] {
   }
   return hits;
 }
+
+export const EFFECTIVE_SIZE_THRESHOLD = 150;
+export const MAX_LOGIC_FILES = 10;
+
+export interface RouteResult {
+  decision: "quick" | "full";
+  reason: "stakes" | "effective-size" | "logic-file-count" | "small";
+  effectiveLogicLines: number;
+  logicFileCount: number;
+  stakes: { hit: boolean; hits: StakesHit[] };
+  breakdown: FileBreakdown[];
+  message: string;
+}
+
+export function routeDiff(diffText: string): RouteResult {
+  const breakdown = computeBreakdown(diffText);
+  const stakesHits = detectStakes(diffText);
+  const effectiveLogicLines = breakdown.reduce((sum, f) => sum + f.weightedLines, 0);
+  const logicFileCount = breakdown.filter((f) => f.category === "logic").length;
+  const stakes = { hit: stakesHits.length > 0, hits: stakesHits };
+
+  let decision: RouteResult["decision"];
+  let reason: RouteResult["reason"];
+  if (stakes.hit) {
+    decision = "full";
+    reason = "stakes";
+  } else if (effectiveLogicLines <= EFFECTIVE_SIZE_THRESHOLD && logicFileCount <= MAX_LOGIC_FILES) {
+    decision = "quick";
+    reason = "small";
+  } else if (logicFileCount > MAX_LOGIC_FILES) {
+    decision = "full";
+    reason = "logic-file-count";
+  } else {
+    decision = "full";
+    reason = "effective-size";
+  }
+
+  return {
+    decision,
+    reason,
+    effectiveLogicLines,
+    logicFileCount,
+    stakes,
+    breakdown,
+    message: buildMessage(decision, reason, effectiveLogicLines, breakdown, stakesHits),
+  };
+}
+
+function buildMessage(
+  decision: RouteResult["decision"],
+  reason: RouteResult["reason"],
+  effectiveLogicLines: number,
+  breakdown: FileBreakdown[],
+  stakesHits: StakesHit[],
+): string {
+  const discounted = breakdown
+    .filter((f) => f.category === "generated" || f.category === "mechanical")
+    .reduce((sum, f) => sum + f.changedLines, 0);
+  const roundedLogic = Math.round(effectiveLogicLines);
+
+  if (decision === "quick") {
+    const discountNote =
+      discounted > 0 ? `; ${discounted} lines generated/mechanical discounted` : "";
+    return `Small effective change detected (${roundedLogic} effective logic lines${discountNote}). Using abbreviated review. Use \`--full\` to force the full pipeline.`;
+  }
+  if (reason === "stakes") {
+    const surfaces = [...new Set(stakesHits.flatMap((h) => h.reasons))].join(", ");
+    return `High-stakes change detected (${surfaces}). Using the full review pipeline.`;
+  }
+  if (reason === "logic-file-count") {
+    return `Many hand-written files changed (more than ${MAX_LOGIC_FILES}). Using the full review pipeline.`;
+  }
+  return `Effective change size (${roundedLogic} logic lines) exceeds the abbreviated-review threshold (${EFFECTIVE_SIZE_THRESHOLD}). Using the full review pipeline.`;
+}

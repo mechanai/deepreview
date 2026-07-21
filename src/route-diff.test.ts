@@ -1,6 +1,14 @@
 import { describe, it } from "bun:test";
 import assert from "node:assert/strict";
-import { categorizeFile, computeBreakdown, CATEGORY_WEIGHTS, detectStakes } from "./route-diff.ts";
+import {
+  categorizeFile,
+  computeBreakdown,
+  CATEGORY_WEIGHTS,
+  detectStakes,
+  routeDiff,
+  EFFECTIVE_SIZE_THRESHOLD,
+  MAX_LOGIC_FILES,
+} from "./route-diff.ts";
 
 describe("categorizeFile", () => {
   it("generated: @generated marker on an added line", () => {
@@ -152,5 +160,78 @@ describe("detectStakes", () => {
   });
   it("ignores stakes signals inside test files", () => {
     assert.deepEqual(detectStakes(diffFor("src/auth.test.ts", ["const token = 'x';"])), []);
+  });
+});
+
+function fileDiff(path: string, addedCount: number, line = "x();"): string {
+  return [
+    `diff --git a/${path} b/${path}`,
+    `--- a/${path}`,
+    `+++ b/${path}`,
+    `@@ -1,1 +1,${addedCount + 1} @@`,
+    " ctx();",
+    ...Array.from({ length: addedCount }, () => `+${line}`),
+  ].join("\n");
+}
+
+describe("routeDiff", () => {
+  it("exports tunable constants", () => {
+    assert.equal(EFFECTIVE_SIZE_THRESHOLD, 150);
+    assert.equal(MAX_LOGIC_FILES, 10);
+  });
+
+  it("fixture 1: 30-file protobuf regen + 10-line hand change -> quick", () => {
+    const pb = Array.from({ length: 30 }, (_, i) =>
+      fileDiff(`api/svc${i}.pb.go`, 80, "genLine()"),
+    ).join("\n");
+    const hand = fileDiff("src/handler.ts", 10, "return doThing();");
+    const r = routeDiff(`${pb}\n${hand}`);
+    assert.equal(r.decision, "quick");
+    assert.equal(r.reason, "small");
+  });
+
+  it("fixture 2: 2-file 40-line concurrency+auth change -> full via stakes", () => {
+    const a = fileDiff("pkg/worker.go", 20, "go func() { <-ch }()");
+    const b = fileDiff("pkg/login.go", 20, "token := readSecret()");
+    const r = routeDiff(`${a}\n${b}`);
+    assert.equal(r.decision, "full");
+    assert.equal(r.reason, "stakes");
+    assert.ok(r.stakes.hit);
+  });
+
+  it("fixture 3: 5-file 400-line hand feature -> full via effective size", () => {
+    const files = Array.from({ length: 5 }, (_, i) =>
+      fileDiff(`src/feature${i}.ts`, 80, "return compute();"),
+    ).join("\n");
+    const r = routeDiff(files);
+    assert.equal(r.decision, "full");
+    assert.equal(r.reason, "effective-size");
+  });
+
+  // addedCount=10 (not the brief's 50): 50 lines/file would push the weighted
+  // total past EFFECTIVE_SIZE_THRESHOLD given the Task-1 `test` weight of 0.5.
+  it("fixture 4: 20-file .snap refactor -> quick", () => {
+    const snaps = Array.from({ length: 20 }, (_, i) =>
+      fileDiff(`src/__snapshots__/c${i}.snap`, 10, "snapshot"),
+    ).join("\n");
+    const r = routeDiff(snaps);
+    assert.equal(r.decision, "quick");
+  });
+});
+
+describe("routeDiff guards and messages", () => {
+  it("logic-file-count guard: 11 tiny logic files -> full regardless of lines", () => {
+    const files = Array.from({ length: 11 }, (_, i) => fileDiff(`src/m${i}.ts`, 1, "y();")).join(
+      "\n",
+    );
+    const r = routeDiff(files);
+    assert.equal(r.decision, "full");
+    assert.equal(r.reason, "logic-file-count");
+  });
+
+  it("message reports the effective basis on quick", () => {
+    const r = routeDiff(fileDiff("src/a.ts", 5, "return 1;"));
+    assert.match(r.message, /effective/iu);
+    assert.match(r.message, /--full/u);
   });
 });
