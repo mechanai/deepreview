@@ -38,12 +38,15 @@ describe("categorizeFile", () => {
       assert.equal(categorizeFile(p, ["x"], [], []), "generated", p);
     }
   });
-  it("test: test paths and snapshots", () => {
+  it("test: hand-written test paths", () => {
     assert.equal(categorizeFile("pkg/foo_test.go", ["x()"], [], []), "test");
     assert.equal(categorizeFile("src/foo.spec.ts", ["x()"], [], []), "test");
     assert.equal(categorizeFile("src/__tests__/foo.ts", ["x()"], [], []), "test");
-    assert.equal(categorizeFile("src/__snapshots__/foo.snap", ["x"], [], []), "test");
-    assert.equal(categorizeFile("pkg/testdata/golden.txt", ["x"], [], []), "test");
+  });
+  it("generated: snapshot and golden fixtures", () => {
+    assert.equal(categorizeFile("src/__snapshots__/foo.snap", ["x"], [], []), "generated");
+    assert.equal(categorizeFile("pkg/testdata/golden.txt", ["x"], [], []), "generated");
+    assert.equal(categorizeFile("pkg/fixtures/output.golden", ["x"], [], []), "generated");
   });
   it("mechanical: only import lines changed", () => {
     assert.equal(
@@ -208,11 +211,9 @@ describe("routeDiff", () => {
     assert.equal(r.reason, "effective-size");
   });
 
-  // addedCount=10 (not the brief's 50): 50 lines/file would push the weighted
-  // total past EFFECTIVE_SIZE_THRESHOLD given the Task-1 `test` weight of 0.5.
   it("fixture 4: 20-file .snap refactor -> quick", () => {
     const snaps = Array.from({ length: 20 }, (_, i) =>
-      fileDiff(`src/__snapshots__/c${i}.snap`, 10, "snapshot"),
+      fileDiff(`src/__snapshots__/c${i}.snap`, 50, "snapshot"),
     ).join("\n");
     const r = routeDiff(snaps);
     assert.equal(r.decision, "quick");

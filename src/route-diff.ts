@@ -22,11 +22,13 @@ const GENERATED_MARKER = /@generated|Code generated .* DO NOT EDIT/u;
 const GENERATED_FILENAME =
   /(\.pb\.(go|ts|js)|_grpc\.pb\.go|\.connect\.go|_pb2\.py|_pb2_grpc\.py|\.twirp\.go)$/u;
 
+const GENERATED_SNAPSHOT = /((^|\/)__snapshots__\/|\.snap$|\.golden$|(^|\/)testdata\/)/u;
+
 const LOCKFILE =
   /(^|\/)(go\.sum|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|Cargo\.lock|poetry\.lock|Gemfile\.lock|stencil\.lock|jsonnetfile\.lock\.json)$|\.lock$/u;
 
 const TEST_PATH =
-  /(_test\.go$|\.spec\.[^/]+$|\.test\.[^/]+$|(^|\/)__tests__\/|(^|\/)test\/|(^|\/)spec\/|(^|\/)__snapshots__\/|\.snap$|\.golden$|(^|\/)testdata\/)/u;
+  /(_test\.go$|\.spec\.[^/]+$|\.test\.[^/]+$|(^|\/)__tests__\/|(^|\/)test\/|(^|\/)spec\/)/u;
 
 const DATA_CONFIG = /\.(json|ya?ml|toml|tf|jsonnet)$/u;
 
@@ -46,7 +48,8 @@ export function categorizeFile(
   contextLines: string[],
 ): Category {
   const allText = [...addedLines, ...contextLines];
-  if (GENERATED_FILENAME.test(path) || LOCKFILE.test(path)) return "generated";
+  if (GENERATED_FILENAME.test(path) || LOCKFILE.test(path) || GENERATED_SNAPSHOT.test(path))
+    return "generated";
   if (allText.some((l) => GENERATED_MARKER.test(l))) return "generated";
   if (TEST_PATH.test(path)) return "test";
   if (isImportOnly(addedLines, removedLines)) return "mechanical";
