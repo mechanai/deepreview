@@ -126,16 +126,16 @@ export function detectStakes(diffText: string): StakesHit[] {
     const path = file.to === "/dev/null" ? file.from : file.to;
     if (path === undefined || path === "" || !eligible.has(path)) continue;
 
-    const addedText = file.chunks
+    const changedText = file.chunks
       .flatMap((c) => c.changes)
-      .filter((ch) => ch.type === "add")
+      .filter((ch) => ch.type === "add" || ch.type === "del")
       .map((ch) => ch.content.slice(1))
       .join("\n");
 
     const reasons: string[] = [];
     for (const sig of STAKES_SIGNALS) {
       const pathHit = sig.path?.test(path) ?? false;
-      const lineHit = sig.line?.test(addedText) ?? false;
+      const lineHit = sig.line?.test(changedText) ?? false;
       if (pathHit || lineHit) reasons.push(sig.reason);
     }
     if (reasons.length > 0) hits.push({ path, reasons });

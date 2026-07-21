@@ -135,6 +135,17 @@ function diffFor(path: string, added: string[]): string {
   ].join("\n");
 }
 
+function diffForRemoved(path: string, removed: string[]): string {
+  return [
+    `diff --git a/${path} b/${path}`,
+    `--- a/${path}`,
+    `+++ b/${path}`,
+    `@@ -1,${removed.length + 1} +1,1 @@`,
+    ...removed.map((l) => `-${l}`),
+    " ctx();",
+  ].join("\n");
+}
+
 describe("detectStakes", () => {
   it("auth signal in a logic file", () => {
     const hits = detectStakes(diffFor("src/login.ts", ["const token = readSecret();"]));
@@ -150,6 +161,17 @@ describe("detectStakes", () => {
   it("concurrency signal", () => {
     const hits = detectStakes(diffFor("pkg/worker.go", ["go func() { <-ch }()"]));
     assert.ok(hits[0]!.reasons.includes("concurrency"));
+  });
+  it("concurrency signal on a removed line", () => {
+    const hits = detectStakes(diffForRemoved("src/worker.ts", ["var mu sync.Mutex"]));
+    assert.equal(hits.length, 1);
+    assert.ok(hits[0]!.reasons.includes("concurrency"));
+  });
+  it("migration DDL signal on a removed line", () => {
+    const hits = detectStakes(
+      diffForRemoved("migrations/002_drop.sql", ["DROP TABLE legacy_users;"]),
+    );
+    assert.ok(hits[0]!.reasons.includes("migration"));
   });
   it("public-contract signal via .proto path", () => {
     const hits = detectStakes(diffFor("api/user.proto", ["message User { string id = 1; }"]));
