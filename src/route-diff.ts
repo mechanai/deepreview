@@ -82,3 +82,60 @@ export function computeBreakdown(diffText: string): FileBreakdown[] {
   }
   return result;
 }
+
+export interface StakesHit {
+  path: string;
+  reasons: string[];
+}
+
+const STAKES_SIGNALS: { reason: string; path?: RegExp; line?: RegExp }[] = [
+  {
+    reason: "auth",
+    path: /(auth|credential|token|secret|password|oauth|crypto|signing)/iu,
+    line: /(auth|credential|token|secret|password|oauth|scram|\bTLS\b|\bIAM\b|crypto|encrypt|decrypt|signing)/u,
+  },
+  {
+    reason: "migration",
+    path: /((^|\/)migrations\/|\.sql$)/u,
+    line: /(CREATE INDEX|ALTER TABLE|DROP\b|invalidateCache|cache\.Invalidate)/u,
+  },
+  {
+    reason: "concurrency",
+    line: /(go func|sync\.|<-|Mutex|WaitGroup|atomic\.)/u,
+  },
+  {
+    reason: "public-contract",
+    path: /\.proto$/u,
+  },
+];
+
+export function detectStakes(diffText: string): StakesHit[] {
+  const breakdown = computeBreakdown(diffText);
+  const eligible = new Set(
+    breakdown
+      .filter((f) => f.category === "logic" || f.category === "data-config")
+      .map((f) => f.path),
+  );
+  const parsed = parseDiff(diffText);
+  const hits: StakesHit[] = [];
+
+  for (const file of parsed) {
+    const path = file.to === "/dev/null" ? file.from : file.to;
+    if (path === undefined || path === "" || !eligible.has(path)) continue;
+
+    const addedText = file.chunks
+      .flatMap((c) => c.changes)
+      .filter((ch) => ch.type === "add")
+      .map((ch) => ch.content.slice(1))
+      .join("\n");
+
+    const reasons: string[] = [];
+    for (const sig of STAKES_SIGNALS) {
+      const pathHit = sig.path?.test(path) ?? false;
+      const lineHit = sig.line?.test(addedText) ?? false;
+      if (pathHit || lineHit) reasons.push(sig.reason);
+    }
+    if (reasons.length > 0) hits.push({ path, reasons });
+  }
+  return hits;
+}

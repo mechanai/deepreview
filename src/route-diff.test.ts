@@ -1,6 +1,6 @@
 import { describe, it } from "bun:test";
 import assert from "node:assert/strict";
-import { categorizeFile, computeBreakdown, CATEGORY_WEIGHTS } from "./route-diff.ts";
+import { categorizeFile, computeBreakdown, CATEGORY_WEIGHTS, detectStakes } from "./route-diff.ts";
 
 describe("categorizeFile", () => {
   it("generated: @generated marker on an added line", () => {
@@ -110,5 +110,47 @@ describe("computeBreakdown", () => {
       test: 0.5,
       logic: 1.0,
     });
+  });
+});
+
+function diffFor(path: string, added: string[]): string {
+  return [
+    `diff --git a/${path} b/${path}`,
+    `--- a/${path}`,
+    `+++ b/${path}`,
+    `@@ -1,1 +1,${added.length + 1} @@`,
+    " ctx();",
+    ...added.map((l) => `+${l}`),
+  ].join("\n");
+}
+
+describe("detectStakes", () => {
+  it("auth signal in a logic file", () => {
+    const hits = detectStakes(diffFor("src/login.ts", ["const token = readSecret();"]));
+    assert.equal(hits.length, 1);
+    assert.ok(hits[0]!.reasons.includes("auth"));
+  });
+  it("migration signal via path and DDL", () => {
+    const hits = detectStakes(
+      diffFor("migrations/001_add.sql", ["ALTER TABLE users ADD COLUMN x int;"]),
+    );
+    assert.ok(hits[0]!.reasons.includes("migration"));
+  });
+  it("concurrency signal", () => {
+    const hits = detectStakes(diffFor("pkg/worker.go", ["go func() { <-ch }()"]));
+    assert.ok(hits[0]!.reasons.includes("concurrency"));
+  });
+  it("public-contract signal via .proto path", () => {
+    const hits = detectStakes(diffFor("api/user.proto", ["message User { string id = 1; }"]));
+    assert.ok(hits[0]!.reasons.includes("public-contract"));
+  });
+  it("no stakes on plain logic", () => {
+    assert.deepEqual(detectStakes(diffFor("src/util.ts", ["return a + b;"])), []);
+  });
+  it("ignores stakes signals inside generated files", () => {
+    assert.deepEqual(detectStakes(diffFor("api/user.pb.go", ["token := secret()"])), []);
+  });
+  it("ignores stakes signals inside test files", () => {
+    assert.deepEqual(detectStakes(diffFor("src/auth.test.ts", ["const token = 'x';"])), []);
   });
 });
