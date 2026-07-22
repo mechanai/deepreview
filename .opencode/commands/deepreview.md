@@ -74,21 +74,22 @@ If CONTEXT_FILE does not exist and PROJECT_CONTEXT is not empty, set CONTEXT_PRE
 
 If both are empty, set CONTEXT_PREAMBLE="" (empty string).
 
-STEP 2c: CHECK DIFF SIZE AND ROUTE
+STEP 2c: CHECK EFFECTIVE SIZE AND ROUTE
 If FORCE_FULL is true: proceed to STEP 3 (full pipeline).
 
 If MODE is "files": proceed to STEP 3 (full pipeline).
 
 Otherwise (MODE is "pr" or "branch"):
 
-FILE_COUNT=$(grep -c '^diff --git' "$SESSION_DIR/input.txt")
-LINE_COUNT=$(grep '^[+-]' "$SESSION_DIR/input.txt" | grep -vc '^[+-][+-][+-]')
+Call the `deepreview-route-diff` tool with `input_path` set to the path of
+`$SESSION_DIR/input.txt` relative to the repository root. Parse the returned JSON
+object (fields: `decision`, `reason`, `effectiveLogicLines`, `logicFileCount`,
+`stakes`, `message`).
 
-If FILE_COUNT <= 8 AND LINE_COUNT <= 500:
-Tell the user: "Small diff detected ($FILE_COUNT files, $LINE_COUNT lines changed). Using abbreviated review. Use `--full` to force the full pipeline."
-Go to STEP 3-QUICK.
+Print `message` to the user verbatim.
 
-Proceed to STEP 3 (full pipeline).
+If `decision` is "quick": go to STEP 3-QUICK.
+Otherwise (`decision` is "full"): proceed to STEP 3 (full pipeline).
 
 STEP 3-QUICK: DISPATCH ABBREVIATED REVIEW (1 task)
 Task 1 — Use the Task tool with subagent_type="deepreview-quick-reviewer":

@@ -59,8 +59,12 @@ All commands accept a branch diff, PR number, or file path(s). The `-loop` varia
 apply fixes automatically and re-review until no findings remain. Pauses on plateaus
 (same finding persists across iterations).
 
-For small diffs (<=8 files, <=500 lines), `/deepreview` automatically uses the abbreviated
-path (single-pass reviewer, ~80% fewer tokens). Use `--full` to override.
+For changes that are small in _effective_ size, `/deepreview` automatically uses the
+abbreviated path (single-pass reviewer, ~80% fewer tokens). Effective size discounts
+generated, mechanical, and snapshot churn so a large protobuf/codegen/snapshot refactor
+still routes here, while a high-stakes change (auth, migrations, concurrency, public
+API) always gets the full pipeline regardless of size. Use `--full` to force the full
+pipeline.
 
 ## Pipeline
 
@@ -72,7 +76,7 @@ graph LR
     D --> E[Applier]
 ```
 
-For small diffs, the abbreviated path collapses this to:
+For small effective-size changes, the abbreviated path collapses this to:
 
 ```mermaid
 graph LR
